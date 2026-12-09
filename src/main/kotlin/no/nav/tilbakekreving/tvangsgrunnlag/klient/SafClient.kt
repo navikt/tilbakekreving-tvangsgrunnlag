@@ -1,28 +1,64 @@
 package no.nav.tilbakekreving.tvangsgrunnlag.klient
 
-import no.nav.tilbakekreving.tvangsgrunnlag.modell.DokumentReferanse
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.plugins.expectSuccess
+import io.ktor.client.request.accept
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.get
+import io.ktor.http.ContentType
+import io.ktor.http.URLBuilder
+import io.ktor.http.appendPathSegments
+import no.nav.tilbakekreving.tvangsgrunnlag.modell.VedtaksdokumentReferanse
 import java.io.ByteArrayOutputStream
 
 // Klient mot SAF (Sak og Arkiv Fasade), brukt til å hente selve PDF-innholdet for
-// tilbakekrevingsdokumentene som tilbakeløsningen har pekt ut.
-//
-// TODO: Dette er foreløpig kun et interface med en midlertidig implementasjon uten ekte
-// integrasjon. For reell integrasjon må:
-//  - Bruke SAFs GraphQL-/hentdokument-API for å hente PDF for en gitt journalpost/dokumentId
-//  - Legge inn accessPolicy (outbound) mot SAF i .deploy/nais/*.yaml
-//  - Velge autentiseringsmekanisme (Azure AD/TokenX) for kall mot SAF
-//  - Erstatte den midlertidige implementasjonen med en ekte HTTP-klient
+// vedtaksdokumentene tilbakekreving-backend har pekt ut.
 interface SafClient {
-    fun hentPdf(dokument: DokumentReferanse): ByteArray
+    suspend fun hentPdf(dokument: VedtaksdokumentReferanse): ByteArray
 
     fun hentBrukerFnr(journalpostId: String): String?
+}
+
+/**
+ * Henter dokumenter via SAFs `henttvangsgrunnlag`-endepunkt. SAF utleverer bare dokumenter fra
+ * journalposter som har tilleggsopplysningen `tvangsgrunnlag_kravid`, så vi sender ingen
+ * kravid selv.
+ */
+class HttpSafClient(
+    private val httpClient: HttpClient,
+    private val baseUrl: String,
+    private val hentAccessToken: suspend () -> String,
+) : SafClient {
+    override suspend fun hentPdf(dokument: VedtaksdokumentReferanse): ByteArray {
+        // ID-ene havner i URL-stien, så vi godtar bare sifre for å hindre at de endrer stien (f.eks. "..").
+        require(NUMERISK_ID.matches(dokument.journalpostId)) { "Ugyldig journalpostId" }
+        require(NUMERISK_ID.matches(dokument.dokumentInfoId)) { "Ugyldig dokumentInfoId" }
+        val url =
+            URLBuilder(baseUrl)
+                .appendPathSegments("rest", "henttvangsgrunnlag", dokument.journalpostId, dokument.dokumentInfoId)
+                .build()
+        return httpClient
+            .get(url) {
+                expectSuccess = true
+                bearerAuth(hentAccessToken())
+                accept(ContentType.Application.Pdf)
+            }.body()
+    }
+
+    override fun hentBrukerFnr(journalpostId: String): String? =
+        throw UnsupportedOperationException("Oppslag av journalpostens bruker støttes ikke av henttvangsgrunnlag-endepunktet")
+
+    private companion object {
+        val NUMERISK_ID = "\\d{1,20}".toRegex()
+    }
 }
 
 class MidlertidigSafClient : SafClient {
     override fun hentBrukerFnr(journalpostId: String): String? =
         throw UnsupportedOperationException("Oppslag av journalpostens bruker krever ekte SAF-integrasjon")
 
-    override fun hentPdf(dokument: DokumentReferanse): ByteArray =
+    override suspend fun hentPdf(dokument: VedtaksdokumentReferanse): ByteArray =
         byggEksempelPdf(
             tittel = "Tilbakekrevingsdokument",
             linjer =
@@ -30,7 +66,7 @@ class MidlertidigSafClient : SafClient {
                     "JournalpostId: ${dokument.journalpostId}",
                     "DokumentInfoId: ${dokument.dokumentInfoId}",
                     "Dette er et eksempeldokument brukt til å kontrollere at zip-utpakking og PDF-visning fungerer.",
-                    "Testinnhold frem til ekte SAF-integrasjon er på plass, se TODO i SafClient.kt.",
+                    "Testinnhold brukt i tester og lokal kjøring uten SAF.",
                 ),
         )
 
