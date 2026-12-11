@@ -12,26 +12,18 @@ import io.ktor.http.appendPathSegments
 import no.nav.tilbakekreving.tvangsgrunnlag.modell.VedtaksdokumentReferanse
 import java.io.ByteArrayOutputStream
 
-// Klient mot SAF (Sak og Arkiv Fasade), brukt til å hente selve PDF-innholdet for
-// vedtaksdokumentene tilbakekreving-backend har pekt ut.
 interface SafClient {
     suspend fun hentPdf(dokument: VedtaksdokumentReferanse): ByteArray
 
     fun hentBrukerFnr(journalpostId: String): String?
 }
 
-/**
- * Henter dokumenter via SAFs `henttvangsgrunnlag`-endepunkt. SAF utleverer bare dokumenter fra
- * journalposter som har tilleggsopplysningen `tvangsgrunnlag_kravid`, så vi sender ingen
- * kravid selv.
- */
 class HttpSafClient(
     private val httpClient: HttpClient,
     private val baseUrl: String,
     private val hentAccessToken: suspend () -> String,
 ) : SafClient {
     override suspend fun hentPdf(dokument: VedtaksdokumentReferanse): ByteArray {
-        // ID-ene havner i URL-stien, så vi godtar bare sifre for å hindre at de endrer stien (f.eks. "..").
         require(NUMERISK_ID.matches(dokument.journalpostId)) { "Ugyldig journalpostId" }
         require(NUMERISK_ID.matches(dokument.dokumentInfoId)) { "Ugyldig dokumentInfoId" }
         val url =
@@ -70,10 +62,6 @@ class MidlertidigSafClient : SafClient {
                 ),
         )
 
-    /**
-     * Bygger en minimal, men gyldig, éns-siders PDF med ren tekst.
-     * Ikke bruk denne funksjonen til å generere ekte tilbakekrevingsvedtak.
-     */
     private fun byggEksempelPdf(
         tittel: String,
         linjer: List<String>,
