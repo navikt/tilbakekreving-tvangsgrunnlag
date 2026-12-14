@@ -16,11 +16,17 @@ spec:
       rules:
         - application: tilbakekreving-backend
           namespace: tilbake
+      external:
+        - host: saf.intern.dev.nav.no
   env:
     - name: TILBAKEKREVING_BACKEND_URL
       value: "http://tilbakekreving-backend.tilbake"
     - name: TILBAKEKREVING_BACKEND_SCOPE
       value: "api://dev-gcp.tilbake.tilbakekreving-backend/.default"
+    - name: SAF_URL
+      value: "https://saf.intern.dev.nav.no"
+    - name: SAF_SCOPE
+      value: "api://dev-fss.teamdokumenthandtering.saf/.default"
   maskinporten:
     enabled: true
     scopes:

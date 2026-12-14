@@ -11,13 +11,12 @@ import io.ktor.server.config.MapApplicationConfig
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import no.nav.security.mock.oauth2.MockOAuth2Server
-import no.nav.tilbakekreving.tvangsgrunnlag.klient.MidlertidigJoarkClient
 import no.nav.tilbakekreving.tvangsgrunnlag.klient.MidlertidigSafClient
 import no.nav.tilbakekreving.tvangsgrunnlag.klient.MidlertidigSkeKravClient
-import no.nav.tilbakekreving.tvangsgrunnlag.klient.MidlertidigTilbakelosningClient
 import no.nav.tilbakekreving.tvangsgrunnlag.klient.TilbakekrevingBackendClient
 import no.nav.tilbakekreving.tvangsgrunnlag.modell.TvangsgrunnlagRequest
 import no.nav.tilbakekreving.tvangsgrunnlag.modell.VedtaksdokumentReferanse
+import no.nav.tilbakekreving.tvangsgrunnlag.tjeneste.SafException
 import no.nav.tilbakekreving.tvangsgrunnlag.tjeneste.TilbakekrevingBackendException
 import no.nav.tilbakekreving.tvangsgrunnlag.tjeneste.TvangsgrunnlagService
 import no.nav.tilbakekreving.tvangsgrunnlag.tjeneste.TvangsgrunnlagServiceImpl
@@ -62,12 +61,11 @@ class ConfigureRoutingTest {
     private fun testService() =
         TvangsgrunnlagServiceImpl(
             object : TilbakekrevingBackendClient {
-                override suspend fun hentVedtaksdokumenter(vedtakId: String) = listOf(VedtaksdokumentReferanse("111", "1"))
+                override suspend fun hentVedtaksdokumenter(vedtakId: String) =
+                    if (vedtakId == "123456") listOf(VedtaksdokumentReferanse("111", "1")) else emptyList()
             },
-            MidlertidigTilbakelosningClient(),
             MidlertidigSkeKravClient(),
             MidlertidigSafClient(),
-            MidlertidigJoarkClient(),
         )
 
     private fun withAuthenticatedApplication(
@@ -156,6 +154,7 @@ class ConfigureRoutingTest {
                     setBody(
                         kravRequestJson(
                             skyldner = "99999999999",
+                            oppdragsgiversKravidentifikator = "OB04000999999",
                             skatteetatensKravidentifikator = "00000000-0000-0000-0000-000000000000",
                         ),
                     )
@@ -170,6 +169,24 @@ class ConfigureRoutingTest {
             object : TvangsgrunnlagService {
                 override suspend fun hentTvangsgrunnlag(request: TvangsgrunnlagRequest): ByteArray? =
                     throw TilbakekrevingBackendException("123456", RuntimeException("nede"))
+            },
+        ) {
+            val response =
+                client.post("/api/tilbakekreving/tvangsgrunnlag/v1") {
+                    bearerAuth(token())
+                    contentType(ContentType.Application.Json)
+                    setBody(kravRequestJson())
+                }
+
+            assertEquals(HttpStatusCode.BadGateway, response.status)
+        }
+
+    @Test
+    fun `POST tvangsgrunnlag når SAF feiler`() =
+        withAuthenticatedApplication(
+            object : TvangsgrunnlagService {
+                override suspend fun hentTvangsgrunnlag(request: TvangsgrunnlagRequest): ByteArray? =
+                    throw SafException(VedtaksdokumentReferanse("111", "1"), RuntimeException("nede"))
             },
         ) {
             val response =

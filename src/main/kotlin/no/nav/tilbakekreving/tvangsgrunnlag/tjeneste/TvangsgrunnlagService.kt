@@ -1,12 +1,10 @@
 package no.nav.tilbakekreving.tvangsgrunnlag.tjeneste
 
-import no.nav.tilbakekreving.tvangsgrunnlag.klient.JoarkClient
 import no.nav.tilbakekreving.tvangsgrunnlag.klient.SafClient
 import no.nav.tilbakekreving.tvangsgrunnlag.klient.SkeKravClient
 import no.nav.tilbakekreving.tvangsgrunnlag.klient.TilbakekrevingBackendClient
-import no.nav.tilbakekreving.tvangsgrunnlag.klient.TilbakelosningClient
-import no.nav.tilbakekreving.tvangsgrunnlag.modell.DokumentReferanse
 import no.nav.tilbakekreving.tvangsgrunnlag.modell.TvangsgrunnlagRequest
+import no.nav.tilbakekreving.tvangsgrunnlag.modell.VedtaksdokumentReferanse
 import org.slf4j.LoggerFactory
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
@@ -17,22 +15,29 @@ class TilbakekrevingBackendException(
     cause: Throwable,
 ) : RuntimeException("Kunne ikke hente vedtaksdokumenter for vedtakId=$vedtakId", cause)
 
+class SafException(
+    val dokument: VedtaksdokumentReferanse,
+    cause: Throwable,
+) : RuntimeException(
+        "Kunne ikke hente dokument fra SAF for journalpostId=${dokument.journalpostId} dokumentInfoId=${dokument.dokumentInfoId}",
+        cause,
+    )
+
 interface TvangsgrunnlagService {
     suspend fun hentTvangsgrunnlag(request: TvangsgrunnlagRequest): ByteArray?
 }
 
 class TvangsgrunnlagServiceImpl(
     private val tilbakekrevingBackendClient: TilbakekrevingBackendClient,
-    private val tilbakelosningClient: TilbakelosningClient,
     private val skeKravClient: SkeKravClient,
     private val safClient: SafClient,
-    private val joarkClient: JoarkClient,
     private val statistikk: UtleveringsStatistikk = UtleveringsStatistikk(),
 ) : TvangsgrunnlagService {
     private val logger = LoggerFactory.getLogger(TvangsgrunnlagServiceImpl::class.java)
 
     override suspend fun hentTvangsgrunnlag(request: TvangsgrunnlagRequest): ByteArray? {
-        val fraOgMedDato = request.fraOgMedDato
+        // TODO: fraOgMedDato brukes ikke, fordi tilbakekreving-backend ikke returnerer sendtDato
+        // for dokumentene. Avklar om backend skal returnere dato, eller om feltet skal fjernes.
 
         val vedtakId =
             request.oppdragsgiversKravidentifikator
@@ -45,43 +50,36 @@ class TvangsgrunnlagServiceImpl(
             } catch (exception: Exception) {
                 throw TilbakekrevingBackendException(vedtakId, exception)
             }
-        if (vedtaksdokumenter.isEmpty()) return null
-        logger.info("Hentet vedtaksdokumenter fra tilbakekreving-backend for vedtakId=$vedtakId: $vedtaksdokumenter")
-
-        val alleDokumenter =
-            tilbakelosningClient.hentDokumenter(
-                request.skyldner,
-                request.oppdragsgiversKravidentifikator,
-                request.skatteetatensKravidentifikator,
-            )
-        val dokumenterEtterDato =
-            alleDokumenter.filter { fraOgMedDato == null || it.sendtDato >= fraOgMedDato }
-
-        if (dokumenterEtterDato.isEmpty()) {
+        if (vedtaksdokumenter.isEmpty()) {
             val registrertISkeKrav = skeKravClient.finnesKravidentifikator(request.skatteetatensKravidentifikator)
             loggIkkeFunnet(request, registrertISkeKrav)
             return null
         }
+        logger.info("Hentet vedtaksdokumenter fra tilbakekreving-backend for vedtakId=$vedtakId: $vedtaksdokumenter")
 
-        val zip = zipDokumenter(dokumenterEtterDato)
-
-        joarkClient.registrerUtlevering(request.skyldner, dokumenterEtterDato)
+        val zip = zipDokumenter(vedtaksdokumenter)
 
         // TODO: Audit-logg henvendelsen og de utleverte dokumentene iht. Navs krav til
         // sporingslogg (auditlogger/CEF-format). Loggen bør inneholde hvem som spurte
         // (traceparent), hvilket krav/skyldner det gjaldt og hvilke dokumenter som
         // ble utlevert. Avklar med sikkerhet/arkitektur hvilken audit-logg-kanal som skal brukes.
 
-        dokumenterEtterDato.forEach { statistikk.registrerUtlevering("${it.journalpostId}-${it.dokumentInfoId}") }
+        vedtaksdokumenter.forEach { statistikk.registrerUtlevering("${it.journalpostId}-${it.dokumentInfoId}") }
 
         return zip
     }
 
-    private fun zipDokumenter(dokumenter: List<DokumentReferanse>): ByteArray {
+    // Henter ett og ett dokument fra SAF og skriver det rett inn i zip-strømmen.
+    private suspend fun zipDokumenter(dokumenter: List<VedtaksdokumentReferanse>): ByteArray {
         val byteArrayOutputStream = ByteArrayOutputStream()
         ZipOutputStream(byteArrayOutputStream).use { zipOutputStream ->
             dokumenter.forEach { dokument ->
-                val pdfBytes = safClient.hentPdf(dokument)
+                val pdfBytes =
+                    try {
+                        safClient.hentPdf(dokument)
+                    } catch (exception: Exception) {
+                        throw SafException(dokument, exception)
+                    }
                 zipOutputStream.putNextEntry(ZipEntry("${dokument.journalpostId}-${dokument.dokumentInfoId}.pdf"))
                 zipOutputStream.write(pdfBytes)
                 zipOutputStream.closeEntry()
@@ -100,7 +98,7 @@ class TvangsgrunnlagServiceImpl(
         // tilgangskontroll (f.eks. sikker logg/audit-logg), før dette går til produksjon.
         logger.warn(
             "Fant ikke tvangsgrunnlag for skyldner={} oppdragsgiversKravidentifikator={} " +
-                "skatteetatensKravidentifikator={}: ingen tilbakekrevingsdokumenter funnet i tilbakeløsningen " +
+                "skatteetatensKravidentifikator={}: ingen vedtaksdokumenter funnet i tilbakekreving-backend " +
                 "(registrertISkeKrav={})",
             request.skyldner,
             request.oppdragsgiversKravidentifikator,

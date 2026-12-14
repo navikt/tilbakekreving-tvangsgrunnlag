@@ -10,11 +10,9 @@ import io.ktor.server.application.ApplicationStopped
 import io.micrometer.prometheusmetrics.PrometheusConfig
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import kotlinx.serialization.json.Json
+import no.nav.tilbakekreving.tvangsgrunnlag.klient.HttpSafClient
 import no.nav.tilbakekreving.tvangsgrunnlag.klient.HttpTilbakekrevingBackendClient
-import no.nav.tilbakekreving.tvangsgrunnlag.klient.MidlertidigJoarkClient
-import no.nav.tilbakekreving.tvangsgrunnlag.klient.MidlertidigSafClient
 import no.nav.tilbakekreving.tvangsgrunnlag.klient.MidlertidigSkeKravClient
-import no.nav.tilbakekreving.tvangsgrunnlag.klient.MidlertidigTilbakelosningClient
 import no.nav.tilbakekreving.tvangsgrunnlag.klient.TexasClient
 import no.nav.tilbakekreving.tvangsgrunnlag.tjeneste.TvangsgrunnlagServiceImpl
 import no.nav.tilbakekreving.tvangsgrunnlag.tjeneste.UtleveringsStatistikk
@@ -23,6 +21,8 @@ fun Application.module() {
     val config = environment.config
     val baseUrl = config.property("tilbakekrevingBackend.baseUrl").getString()
     val scope = config.property("tilbakekrevingBackend.scope").getString()
+    val safBaseUrl = config.property("saf.baseUrl").getString()
+    val safScope = config.property("saf.scope").getString()
     val tokenEndpoint = config.property("texas.tokenEndpoint").getString()
     val httpClient =
         HttpClient(CIO) {
@@ -45,10 +45,8 @@ fun Application.module() {
         tvangsgrunnlagService =
             TvangsgrunnlagServiceImpl(
                 HttpTilbakekrevingBackendClient(httpClient, baseUrl) { texasClient.hentMaskintoken(scope) },
-                MidlertidigTilbakelosningClient(),
                 MidlertidigSkeKravClient(),
-                MidlertidigSafClient(),
-                MidlertidigJoarkClient(),
+                HttpSafClient(httpClient, safBaseUrl) { texasClient.hentMaskintoken(safScope) },
                 UtleveringsStatistikk(prometheusRegistry),
             ),
     )

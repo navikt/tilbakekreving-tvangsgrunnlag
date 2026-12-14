@@ -20,15 +20,16 @@ ingen spans, men tjenesten fungerer likevel som normalt.
 | 200 | Zip-fil med dokumenter |
 | 400 | Ugyldig forespørsel |
 | 404 | Tvangsgrunnlag ikke funnet |
+| 502 | Feil fra tilbakekreving-backend eller SAF |
 
 Flyten i `TvangsgrunnlagServiceImpl`:
 
 1. Validerer request
-2. Verifiserer krav i tilbakeløsningen (eller sokos-ske-krav for skatteetatensKravidentifikator)
-3. Henter dokumenter, filtrert på `fraOgMedDato`
-4. Zipper PDF-ene
-5. Registrerer utlevering i Joark
-6. Logger statistikk over utleverte vedtak
+2. Henter `journalpostId` og `dokumentInfoId` for vedtaksdokumentene fra tilbakekreving-backend
+3. Henter hver PDF fra SAF (`GET /rest/henttvangsgrunnlag/{journalpostId}/{dokumentInfoId}`) og zipper dem.
+   SAF utleverer bare dokumenter fra journalposter med tilleggsopplysningen `tvangsgrunnlag_kravid`.
+4. `fraOgMedDato` brukes ikke ennå, fordi backend ikke returnerer dato for dokumentene
+5. Logger statistikk over utleverte vedtak
 
 Statistikk (antall utleveringer per dokument) eksponeres som Prometheus-metrikk
 (`tvangsgrunnlag_utlevering_total`) på `GET /metrics`, i tillegg til strukturerte
@@ -38,12 +39,13 @@ loggmeldinger til Loki.
 
 ```
 modell/    Request-, dokument- og feilklasser
-klient/    Interfaces mot tilbakeløsningen, sokos-ske-krav, SAF og Joark
+klient/    Klienter mot tilbakekreving-backend, SAF og sokos-ske-krav
 tjeneste/  TvangsgrunnlagService og statistikk
 ```
 
-`klient`-implementasjonene (`Midlertidig*Client`) er placeholders uten ekte
-integrasjon. Se `TODO`-kommentarer i hver fil for hva som gjenstår.
+Tilbakekreving-backend og SAF har ekte integrasjoner. De øvrige
+`Midlertidig*Client`-implementasjonene er placeholders uten ekte integrasjon.
+Se `TODO`-kommentarer i hver fil for hva som gjenstår.
 
 POST-endepunktet krever et Maskinporten-token med scopet
 `nav:tilbakekreving/tvangsgrunnlag.read`. Appen validerer tokenet mot issueren i

@@ -34,6 +34,7 @@ import no.nav.security.token.support.v3.RequiredClaims
 import no.nav.security.token.support.v3.tokenValidationSupport
 import no.nav.tilbakekreving.tvangsgrunnlag.modell.TvangsgrunnlagRequest
 import no.nav.tilbakekreving.tvangsgrunnlag.modell.validerTvangsgrunnlagRequest
+import no.nav.tilbakekreving.tvangsgrunnlag.tjeneste.SafException
 import no.nav.tilbakekreving.tvangsgrunnlag.tjeneste.TilbakekrevingBackendException
 import no.nav.tilbakekreving.tvangsgrunnlag.tjeneste.TvangsgrunnlagService
 import org.slf4j.LoggerFactory
@@ -72,6 +73,10 @@ fun Application.configureRouting(
                 HttpStatusCode.BadGateway,
                 Melding("Kunne ikke hente vedtaksdokumenter fra tilbakekreving-backend"),
             )
+        }
+        exception<SafException> { call, cause ->
+            logger.error(cause.message, cause)
+            call.respond(HttpStatusCode.BadGateway, Melding("Kunne ikke hente dokumenter fra SAF"))
         }
         exception<RequestValidationException> { call, cause ->
             call.respond(HttpStatusCode.BadRequest, Melding("Ugyldig forespørsel: ${cause.reasons.joinToString(", ")}"))
