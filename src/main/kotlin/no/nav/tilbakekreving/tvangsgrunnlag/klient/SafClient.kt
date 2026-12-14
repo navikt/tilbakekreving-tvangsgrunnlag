@@ -24,8 +24,6 @@ class HttpSafClient(
     private val hentAccessToken: suspend () -> String,
 ) : SafClient {
     override suspend fun hentPdf(dokument: VedtaksdokumentReferanse): ByteArray {
-        require(NUMERISK_ID.matches(dokument.journalpostId)) { "Ugyldig journalpostId" }
-        require(NUMERISK_ID.matches(dokument.dokumentInfoId)) { "Ugyldig dokumentInfoId" }
         val url =
             URLBuilder(baseUrl)
                 .appendPathSegments("rest", "henttvangsgrunnlag", dokument.journalpostId, dokument.dokumentInfoId)
@@ -40,10 +38,6 @@ class HttpSafClient(
 
     override fun hentBrukerFnr(journalpostId: String): String? =
         throw UnsupportedOperationException("Oppslag av journalpostens bruker støttes ikke av henttvangsgrunnlag-endepunktet")
-
-    private companion object {
-        val NUMERISK_ID = "\\d{1,20}".toRegex()
-    }
 }
 
 class MidlertidigSafClient : SafClient {
