@@ -16,8 +16,8 @@ spec:
       rules:
         - application: tilbakekreving-backend
           namespace: tilbake
-        - application: saf
-          namespace: teamdokumenthandtering
+      external:
+        - host: saf-q2.dev-fss-pub.nais.io
   env:
     - name: TILBAKEKREVING_BACKEND_URL
       value: "http://tilbakekreving-backend.tilbake"
