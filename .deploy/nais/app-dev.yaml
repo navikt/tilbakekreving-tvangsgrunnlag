@@ -24,9 +24,9 @@ spec:
     - name: TILBAKEKREVING_BACKEND_SCOPE
       value: "api://dev-gcp.tilbake.tilbakekreving-backend/.default"
     - name: SAF_URL
-      value: "http://saf.teamdokumenthandtering"
+      value: "https://saf-q2.dev-fss-pub.nais.io"
     - name: SAF_SCOPE
-      value: "api://dev-gcp.teamdokumenthandtering.saf/.default"
+      value: "api://dev-fss.teamdokumenthandtering.saf/.default"
   maskinporten:
     enabled: true
     scopes:
